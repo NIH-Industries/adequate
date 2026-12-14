@@ -160,9 +160,13 @@ final class SpaceState: ObservableObject {
     let permissions = SitePermissions()
     /// Pages visited in this Space, for address bar suggestions.
     private(set) var history: History
-    /// Tabs closed with ⌘W or the close button, most recent last, for ⌘⇧T:
-    /// the address and where in the sidebar it was. Not kept between launches.
-    private var closedTabs: [(url: URL, index: Int)] = []
+    /// Tabs closed with ⌘W or the close button, most recent last, for ⌘⇧T
+    /// and ⌘Z. Not kept between launches.
+    private var closedTabs: [ClosedTab] = []
+    /// Told when a closed tab is remembered, and when it's reopened or
+    /// dropped, so ⌘Z (Undo Close Tab) can follow along. Set by SpaceStore.
+    var onRemember: ((ClosedTab) -> Void)?
+    var onForget: ((ClosedTab) -> Void)?
     /// Passes each tab's sound changes up, so the Space's dot can show them.
     private var soundWatches: [Tab.ID: AnyCancellable] = [:]
 
@@ -194,6 +198,7 @@ final class SpaceState: ObservableObject {
     /// Space; a kept one would just get its saved logins back.
     func forgetEverything() {
         closeAll()
+        closedTabs.forEach { onForget?($0) }
         closedTabs = []
         permissions.allowed = []
         if space.notifications != nil {
@@ -569,8 +574,10 @@ final class SpaceState: ObservableObject {
         let tab = tabs[index]
         if remember, !tab.isPinned, !tab.isBlank, let url = URL(string: tab.address),
            ["http", "https", "file"].contains(url.scheme ?? "") {
-            closedTabs.append((url, index))
-            if closedTabs.count > 20 { closedTabs.removeFirst() }
+            let closed = ClosedTab(url: url, index: index)
+            closedTabs.append(closed)
+            if closedTabs.count > 20 { onForget?(closedTabs.removeFirst()) }
+            onRemember?(closed)
         }
         tabs[index].shutDown()
         if tabs[index].isPinned {
@@ -671,13 +678,24 @@ final class SpaceState: ObservableObject {
     /// its address (WebKit can't hand back its back/forward history).
     @discardableResult
     func reopenClosedTab() -> Bool {
-        guard let closed = closedTabs.popLast() else { return false }
+        guard let closed = closedTabs.last else { return false }
+        reopen(closed)
+        return true
+    }
+
+    /// Brings back one closed tab in particular (⌘Z undoes a close that
+    /// may not be the latest in this Space).
+    @discardableResult
+    func reopen(_ closed: ClosedTab) -> Tab? {
+        guard let at = closedTabs.firstIndex(where: { $0 === closed }) else { return nil }
+        closedTabs.remove(at: at)
+        onForget?(closed)
         let tab = makeTab(configuration: nil)
         tabs.insert(tab, at: min(max(closed.index, pinnedTabs.count), tabs.count))
         selectedTabID = tab.id
         splitActive = false
         tab.load(url: closed.url)
-        return true
+        return tab
     }
 
     /// One step of ⌃Tab while Control is held. This only moves the switcher's
@@ -731,6 +749,14 @@ enum AppIdentity {
         .appendingPathComponent("Library/Application Support").appendingPathComponent(name)
 }
 
+/// A tab closed with ⌘W or the close button: its address and where in the
+/// sidebar it was. A class, so ⌘Z's undo can name the very one it closed.
+final class ClosedTab {
+    let url: URL
+    let index: Int
+    init(url: URL, index: Int) { self.url = url; self.index = index }
+}
+
 @MainActor
 final class SpaceStore: ObservableObject {
     /// Where the Spaces are kept, so the `adequate` CLI can list them too.
@@ -778,9 +804,38 @@ final class SpaceStore: ObservableObject {
         }
         states = loaded.map(SpaceState.init)
         selected = loaded[0].id
-        states.forEach { $0.persist = { [weak self] in self?.save() } }
+        states.forEach(adopt)
         save()
         installKeyMonitor()
+    }
+
+    /// Hooks a Space up to saving, and to the window's undo: each tab it
+    /// remembers closing is one ⌘Z (Edit › Undo Close Tab) brings back, in
+    /// the same stack as typing, so ⌘Z in a text field still undoes the typing.
+    private func adopt(_ state: SpaceState) {
+        state.persist = { [weak self] in self?.save() }
+        state.onRemember = { [weak self, weak state] closed in
+            guard let self, let state else { return }
+            registerUndoClose(closed, in: state)
+        }
+        state.onForget = { [weak self] closed in
+            self?.mainWindow?.undoManager?.removeAllActions(withTarget: closed)
+        }
+    }
+
+    private func registerUndoClose(_ closed: ClosedTab, in state: SpaceState) {
+        guard let undo = mainWindow?.undoManager else { return }
+        undo.registerUndo(withTarget: closed) { [weak self, weak state] closed in
+            guard let self, let state else { return }
+            select(state.space.id)
+            guard let tab = state.reopen(closed) else { return }
+            // Redo (⇧⌘Z) closes it again, which remembers it for another ⌘Z.
+            undo.registerUndo(withTarget: tab) { [weak state] tab in
+                state?.close(tab.id, remember: true)
+            }
+            undo.setActionName("Close Tab")
+        }
+        undo.setActionName("Close Tab")
     }
 
     private static func load() -> [Space] {
@@ -812,7 +867,7 @@ final class SpaceStore: ObservableObject {
         }
         let (color, emoji) = SpaceLook.fresh(avoiding: states.map(\.space), name: wanted)
         let state = SpaceState(space: Space(id: UUID(), name: wanted, color: color, emoji: emoji))
-        state.persist = { [weak self] in self?.save() }
+        adopt(state)
         states.append(state)
         save()
         return state
@@ -980,7 +1035,7 @@ final class SpaceStore: ObservableObject {
                                             emoji: emoji.isEmpty ? nil : emoji,
                                             throwaway: throwaway ? true : nil))
         if state.space.emoji == nil { state.space.emoji = freshLook(for: name).1 }
-        state.persist = { [weak self] in self?.save() }
+        adopt(state)
         states.append(state)
         save()
         select(state.space.id)
