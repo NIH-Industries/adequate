@@ -5,6 +5,7 @@ Passkeys (WebAuthn) don't work in Adequate: WKWebView only runs navigator.creden
 
 ## Blocked on
 - Apple approving the managed entitlement com.apple.developer.web-browser.public-key-credential, requested 2026-11-19. Apple emails the account's address when it decides; until then, the App ID's page (https://developer.apple.com/account/resources/identifiers/bundleId/edit/BL9WHL2DM5, or Certificates, Identifiers & Profiles › Identifiers › com.nih-industries.adequate) › Capability Requests shows "Web Browser Public Key Credential Requests" with its status (still Submitted as of 2026-12-05). No set turnaround.
+- Next: if still Submitted in early January 2027, ask Apple Developer Support (developer.apple.com/contact, membership and account) with the entitlement, bundle id and request date, and why a default browser needs it.
 
 ## What it takes
 1. Once granted: tick the capability on the App ID, then make a Developer ID provisioning profile for com.nih-industries.adequate that includes it.
