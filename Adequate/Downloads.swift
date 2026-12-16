@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import WebKit
 
@@ -23,6 +24,8 @@ final class Download: ObservableObject, Identifiable {
     @Published var state = State.running
     @Published var fraction: Double?
     private var observation: NSKeyValueObservation?
+    /// Tells the list when this one's state changes, so Clear enables.
+    fileprivate var stateWatch: AnyCancellable?
 
     init(_ download: WKDownload, page: URL?, throwaway: Bool) {
         self.download = download
@@ -78,7 +81,11 @@ final class Downloads: NSObject, ObservableObject, WKDownloadDelegate {
 
     func track(_ download: WKDownload, from page: URL?, throwaway: Bool) {
         download.delegate = self
-        items.insert(Download(download, page: throwaway ? nil : page, throwaway: throwaway), at: 0)
+        let item = Download(download, page: throwaway ? nil : page, throwaway: throwaway)
+        // The list's Clear button reads each item's state, which only the
+        // item publishes: pass it on, or a lone download leaves Clear disabled.
+        item.stateWatch = item.$state.dropFirst().sink { [weak self] _ in self?.objectWillChange.send() }
+        items.insert(item, at: 0)
     }
 
     func remove(_ item: Download) {

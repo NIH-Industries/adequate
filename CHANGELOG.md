@@ -7,6 +7,10 @@ Closed a tab by mistake? ⌘Z (Edit › Undo Close Tab) brings it back, like ⌘
 and ⇧⌘Z closes it again. It shares the undo stack with typing, so ⌘Z in a
 text field or on a page still undoes what you typed first.
 
+### Clear works with a single download
+With only one download in the sidebar's list, Clear stayed greyed out after
+it finished. It now clears it, however many there are.
+
 ## 0.2.4 - 2026-11-27
 
 ### Downloads from Gmail and Google Drive
