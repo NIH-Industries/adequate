@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.5 - 2026-12-17
+
 ### ⌘Z reopens a closed tab
 Closed a tab by mistake? ⌘Z (Edit › Undo Close Tab) brings it back, like ⌘⇧T,
 and ⇧⌘Z closes it again. It shares the undo stack with typing, so ⌘Z in a
