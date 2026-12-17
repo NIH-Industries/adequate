@@ -2,9 +2,10 @@
 
 # Adequate
 
-## Todo (0)
+## Todo (2)
 
-_none_
+- [Suggest 1Password logins when a login field is focused](suggest-1password-logins-when-a-login-field-is-focused.toml) — priority: medium · tags: `idea`, `auth`, `1password`
+- [Offer to save or update logins in 1Password](offer-to-save-or-update-logins-in-1password.toml) — priority: medium · tags: `idea`, `auth`, `1password`
 
 ## In Progress (0)
 
